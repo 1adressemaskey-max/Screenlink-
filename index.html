@@ -19,7 +19,7 @@ video{display:none;position:fixed;inset:0;width:100%;height:100%;background:#000
 </head>
 <body>
 <main>
-  <h1>ScreenLink (version 6)</h1>
+  <h1>ScreenLink (version 7)</h1>
   <div id="home">
     <button id="tvBtn">Ceci est la télé</button>
     <button id="testBtn">Test vidéo de la télé</button>
@@ -95,7 +95,7 @@ $('tvBtn').onclick = function () {
           var k = r.get(x.codecId);
           if (k) codec = k.mimeType;
         });
-        $('diag').textContent = 'Réseau : ' + pc.iceConnectionState + ' | Ko reçus : ' + Math.round(bytes / 1024) + ' | Images : ' + frames + ' | ' + codec;
+        $('diag').textContent = 'Réseau : ' + pc.iceConnectionState + ' | Ko reçus : ' + Math.round(bytes / 1024) + ' | Images : ' + frames + ' | ' + codec + ' | La télé accepte : ' + (RTCRtpReceiver.getCapabilities ? RTCRtpReceiver.getCapabilities('video').codecs.map(function (k) { return k.mimeType.slice(6); }).filter(function (n, i, a) { return a.indexOf(n) === i; }).join(', ') : '?');
       });
     }, 1000);
     c.on('stream', function (s) {
@@ -145,13 +145,27 @@ $('link').onclick = async function () {
   } catch (e) { fail(e); }
 };
 
+function noH264(sdp) {
+  if (!/a=rtpmap:\d+ VP8\//i.test(sdp)) return sdp;
+  var drop = {};
+  sdp.replace(/a=rtpmap:(\d+) H26[45]\//gi, function (m, pt) { drop[pt] = 1; });
+  sdp.replace(/a=fmtp:(\d+) apt=(\d+)/g, function (m, rtx, pt) { if (drop[pt]) drop[rtx] = 1; });
+  return sdp.split('\r\n').filter(function (line) {
+    var m = line.match(/^a=(?:rtpmap|fmtp|rtcp-fb):(\d+)[ ]/);
+    return !(m && drop[m[1]]);
+  }).map(function (line) {
+    if (line.indexOf('m=video') !== 0) return line;
+    return line.split(' ').filter(function (x, i) { return i < 3 || !drop[x]; }).join(' ');
+  }).join('\r\n');
+}
+
 $('share').onclick = function () {
   var code = $('input').value.trim();
   if (!/^\d{6}$/.test(code)) return say('Le code contient 6 chiffres.');
   if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) return say('Capture impossible : iOS 27 et Safari sont nécessaires.');
   if (!peer.open) return say('Patientez quelques secondes.');
   navigator.mediaDevices.getDisplayMedia({ video: true }).then(function (s) {
-    var out = peer.call(PREFIX + code, s);
+    var out = peer.call(PREFIX + code, s, { sdpTransform: noH264 });
     var pc = out.peerConnection;
     pc.getTransceivers().forEach(function (t) {
       if (!t.setCodecPreferences || !window.RTCRtpSender.getCapabilities) return;
