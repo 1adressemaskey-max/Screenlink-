@@ -19,7 +19,7 @@ video{display:none;position:fixed;inset:0;width:100%;height:100%;background:#000
 </head>
 <body>
 <main>
-  <h1>ScreenLink (version 5)</h1>
+  <h1>ScreenLink (version 6)</h1>
   <div id="home">
     <button id="tvBtn">Ceci est la télé</button>
     <button id="testBtn">Test vidéo de la télé</button>
@@ -151,7 +151,26 @@ $('share').onclick = function () {
   if (!navigator.mediaDevices || !navigator.mediaDevices.getDisplayMedia) return say('Capture impossible : iOS 27 et Safari sont nécessaires.');
   if (!peer.open) return say('Patientez quelques secondes.');
   navigator.mediaDevices.getDisplayMedia({ video: true }).then(function (s) {
-    peer.call(PREFIX + code, s);
+    var out = peer.call(PREFIX + code, s);
+    var pc = out.peerConnection;
+    pc.getTransceivers().forEach(function (t) {
+      if (!t.setCodecPreferences || !window.RTCRtpSender.getCapabilities) return;
+      var all = RTCRtpSender.getCapabilities('video').codecs;
+      var vp8 = function (c) { return c.mimeType.toLowerCase() === 'video/vp8'; };
+      t.setCodecPreferences(all.filter(vp8).concat(all.filter(function (c) { return !vp8(c); })));
+    });
+    var shrink = setInterval(function () {
+      if (pc.connectionState === 'closed') return clearInterval(shrink);
+      pc.getSenders().forEach(function (sender) {
+        var set = sender.track && sender.track.getSettings();
+        var params = sender.getParameters();
+        if (!set || !params.encodings || !params.encodings.length) return;
+        var big = Math.max(set.width || 2532, set.height || 1170);
+        params.encodings[0].scaleResolutionDownBy = Math.max(1, big / 960);
+        params.encodings[0].maxFramerate = 20;
+        sender.setParameters(params).then(function () { clearInterval(shrink); }).catch(function () {});
+      });
+    }, 1000);
     say('Partage lancé. Quittez Safari et regardez la télé.');
   }).catch(fail);
 };
